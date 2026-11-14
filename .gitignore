@@ -65,3 +65,5 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 *.traineddata
 
 uploads
+# Local mock state (apis/tajdeed)
+apis/tajdeed/mock-data.json

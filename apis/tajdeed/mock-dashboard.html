@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IVIS Mock Systems</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#677085; --line:#dde1e8; --accent:#2457d6; --ok:#13804b; --bad:#c0392b; --warn:#a86400; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171d; --card:#1d2129; --ink:#e7eaf0; --muted:#98a1b3; --line:#2f3542; --accent:#7aa2ff; --ok:#4cc38a; --bad:#ff7b6b; --warn:#f0b35a; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+  header { padding:16px 20px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  header span { color:var(--muted); font-size:13px; }
+  main { padding:16px 20px; display:grid; gap:16px; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); }
+  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; min-width:0; }
+  section.wide { grid-column: 1 / -1; }
+  h2 { font-size:14px; margin:0 0 10px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  form { display:flex; flex-wrap:wrap; gap:8px; align-items:end; }
+  label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:3px; }
+  input, select, button { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); }
+  button { cursor:pointer; background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.ghost { background:transparent; color:var(--accent); }
+  button.danger { background:transparent; color:var(--bad); border-color:var(--bad); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:6px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  .scroll { overflow-x:auto; }
+  .pill { display:inline-block; padding:1px 7px; border-radius:10px; font-size:12px; border:1px solid currentColor; }
+  .PAID,.PROCESSED,.COMPLETED,.IDLE,.FREE { color:var(--ok); }
+  .FAILED,.UNPAID,.PENDING { color:var(--bad); }
+  .CHECKED_IN,.IN_PROGRESS,.OCCUPIED,.RECEIVED { color:var(--warn); }
+  .muted { color:var(--muted); }
+  code { font-size:12px; }
+  .row-actions { display:flex; gap:4px; flex-wrap:wrap; }
+  .row-actions button { padding:3px 7px; font-size:12px; }
+  details pre { white-space:pre-wrap; font-size:11px; max-height:240px; overflow:auto; }
+  #toast { position:fixed; bottom:16px; right:16px; background:var(--ink); color:var(--bg); padding:8px 12px; border-radius:6px; opacity:0; transition:opacity .2s; }
+</style>
+</head>
+<body>
+<header>
+  <h1>IVIS Mock Systems: ROP + Tajdeed</h1>
+  <span id="meta">loading…</span>
+</header>
+<main>
+  <section>
+    <h2>New Tajdeed booking (Cases 3–5)</h2>
+    <form id="bookingForm">
+      <label>Plate (no spaces)<input name="plate_number" required placeholder="12345AB" size="10"></label>
+      <label>Plate type<select name="plate_type"><option>PRIVATE</option><option>COMMERCIAL</option><option>TAXI</option></select></label>
+      <label>Payment<select name="payment_status">
+        <option value="PAID">PAID</option><option value="UNPAID">UNPAID (wait-for-payment test)</option><option value="FREE">FREE</option>
+      </select></label>
+      <label>Date<input name="appointment_date" type="date"></label>
+      <label>Driver details<select name="include_driver"><option value="true">included</option><option value="false">missing (block test)</option></select></label>
+      <button>Create booking</button>
+    </form>
+    <p class="muted">IVIS pulls bookings on its own schedule. To see it straight away, use the centre's <b>Refresh</b> on the Online Appointments page.</p>
+  </section>
+
+  <section>
+    <h2>ROP behaviour per plate</h2>
+    <form id="ropForm">
+      <label>Plate<input name="plate" required placeholder="12345AB" size="10"></label>
+      <label>Scenario<select name="scenario">
+        <option value="ok">ok: valid record (default for every plate)</option>
+        <option value="notfound">notfound: 404, plate not registered</option>
+        <option value="error">error: ROP down (HTTP 500)</option>
+        <option value="mismatch">mismatch: ROP returns another plate</option>
+        <option value="nochassis">nochassis: VIN missing</option>
+        <option value="expired">expired: registration/insurance expired</option>
+        <option value="slow">slow: 20s delay</option>
+      </select></label>
+      <label>Vehicle type<input name="vehicleType" placeholder="sedan" size="8"></label>
+      <label>Make<input name="make" placeholder="e.g. MAHINDRA" size="10"></label>
+      <label>Model<input name="model" placeholder="e.g. SCORPIO" size="10"></label>
+      <button>Save</button>
+    </form>
+    <p class="muted">Any plate without a rule returns a valid record (type <code>sedan</code>), so new plates just work.</p>
+    <div class="scroll"><table id="ropRules"></table></div>
+  </section>
+
+  <section>
+    <h2>Provider settings</h2>
+    <form id="settingsForm">
+      <label>Require check-in before result<select name="require_checkin"><option value="true">yes (real contract)</option><option value="false">no</option></select></label>
+      <label>Next POST /events<select name="next_event_fault"><option value="none">normal</option><option value="500">fail with 500 (retry test)</option><option value="reject">reject with 400</option></select></label>
+      <button>Apply</button>
+    </form>
+    <h2 style="margin-top:14px">Lane board (what Tajdeed sees)</h2>
+    <div class="scroll"><table id="lanes"></table></div>
+  </section>
+
+  <section class="wide">
+    <h2>Bookings</h2>
+    <div class="scroll"><table id="bookings"></table></div>
+  </section>
+
+  <section class="wide">
+    <h2>Events received from IVIS <span class="muted" style="text-transform:none">(heartbeats hidden)</span></h2>
+    <div class="scroll"><table id="events"></table></div>
+  </section>
+
+  <section class="wide">
+    <h2>ROP lookups</h2>
+    <div class="scroll"><table id="ropLog"></table></div>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const pill = (v) => v ? `<span class="pill ${esc(v)}">${esc(v)}</span>` : '<span class="muted">—</span>';
+const time = (iso) => iso ? new Date(iso).toLocaleTimeString() : '';
+
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.opacity = 1; setTimeout(() => t.style.opacity = 0, 2200); }
+
+async function call(method, path, body) {
+  const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || res.statusText);
+  return json;
+}
+
+function formData(form) {
+  const o = {};
+  for (const [k, v] of new FormData(form)) if (v !== '') o[k] = v === 'true' ? true : v === 'false' ? false : v;
+  return o;
+}
+
+$('#bookingForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try { const b = await call('POST', '/mock/bookings', formData(e.target)); toast(`Created ${b.booking_id}`); e.target.plate_number.value = ''; load(); }
+  catch (err) { toast(err.message); }
+});
+$('#ropForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try { await call('POST', '/mock/rop', formData(e.target)); toast('ROP rule saved'); load(); } catch (err) { toast(err.message); }
+});
+$('#settingsForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try { await call('POST', '/mock/settings', formData(e.target)); toast('Settings applied'); load(); } catch (err) { toast(err.message); }
+});
+
+async function act(id, patch) { try { await call('PATCH', `/mock/bookings/${id}`, patch); load(); } catch (e) { toast(e.message); } }
+async function del(id) { if (confirm(`Delete ${id}? IVIS will see it as cancelled.`)) { await call('DELETE', `/mock/bookings/${id}`); load(); } }
+async function clearRop(plate) { await call('POST', '/mock/rop', { plate, scenario: 'ok' }); load(); }
+
+let settingsSynced = false;
+async function load() {
+  const s = await call('GET', '/mock/state');
+  $('#meta').textContent = `Oman date ${s.today} · Tajdeed key "${s.api_key}" · ${s.bookings.length} bookings · auto-refresh 3s`;
+  if (!settingsSynced) {
+    $('#settingsForm').require_checkin.value = String(s.settings.require_checkin);
+    $('#bookingForm').appointment_date.value = s.today;
+    settingsSynced = true;
+  }
+  $('#settingsForm').next_event_fault.value = s.settings.next_event_fault;
+
+  $('#bookings').innerHTML = `<tr><th>Booking</th><th>Plate</th><th>Date / time</th><th>Status</th><th>Payment</th><th>Driver</th><th>Result</th><th>Actions</th></tr>` +
+    (s.bookings.slice().reverse().map((b) => `<tr>
+      <td><code>${esc(b.booking_id)}</code></td>
+      <td><b>${esc(b.vehicle.plate_number)}</b> <span class="muted">${esc(b.vehicle.plate_type)}</span></td>
+      <td>${esc(b.appointment_date)} ${esc(b.appointment_time)}</td>
+      <td>${pill(b.status)}</td>
+      <td>${pill(b.payment_status)} <span class="muted">${esc(b.fee_amount)}</span></td>
+      <td>${b.driver_name ? 'yes' : '<span class="FAILED">missing</span>'}</td>
+      <td>${b.result ? pill(b.result === 'APPROVED' ? 'PROCESSED' : 'FAILED').replace(/>(\w+)</, `>${esc(b.result)}<`) : ''}</td>
+      <td class="row-actions">
+        ${b.payment_status !== 'PAID' ? `<button onclick="act('${b.booking_id}',{payment_status:'PAID'})">Mark paid</button>` : ''}
+        ${b.status === 'CONFIRMED' ? `<button onclick="act('${b.booking_id}',{status:'CHECKED_IN'})">Check in</button>` : ''}
+        ${b.status === 'CHECKED_IN' ? `<button class="ghost" onclick="act('${b.booking_id}',{status:'IN_PROGRESS'})">In progress</button>` : ''}
+        <button class="danger" onclick="del('${b.booking_id}')">Cancel</button>
+      </td></tr>`).join('') || '<tr><td colspan="8" class="muted">No bookings yet</td></tr>');
+
+  const evs = s.events.filter((e) => !(e.event_type === 'LANE_STATUS' && e.payload?.heartbeat));
+  $('#events').innerHTML = `<tr><th>Time</th><th>Type</th><th>Status</th><th>Summary</th><th>Payload</th></tr>` +
+    (evs.map((e) => `<tr>
+      <td>${time(e.received_at)}</td><td>${esc(e.event_type)}</td><td>${pill(e.event_status)}</td>
+      <td>${e.event_type === 'INSPECTION_RESULT'
+        ? `${esc(e.payload.plate_number)} → <b>${esc(e.payload.overall_result)}</b>${e.booking_id ? ` (${esc(e.booking_id)})` : ''}${e.error_message ? `<br><span class="FAILED">${esc(e.error_message)}</span>` : ''}`
+        : `${esc(e.payload.lane_id)} ${pill(e.payload.status)} ${esc(e.payload.plate_number ?? '')}`}</td>
+      <td><details><summary class="muted">${esc(e.transaction_id).slice(0, 8)}…</summary><pre>${esc(JSON.stringify(e.payload, null, 2))}</pre></details></td>
+    </tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing received yet</td></tr>');
+
+  const lanes = Object.entries(s.lanes);
+  $('#lanes').innerHTML = `<tr><th>Lane</th><th>Status</th><th>Plate</th><th>Updated</th></tr>` +
+    (lanes.map(([k, l]) => `<tr><td>${esc(k)}</td><td>${pill(l.status)}</td><td>${esc(l.plate_number ?? '')}</td><td>${time(l.at)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No lane status yet</td></tr>');
+
+  const rules = Object.entries(s.rop);
+  $('#ropRules').innerHTML = rules.length ? `<tr><th>Plate</th><th>Scenario</th><th>Type</th><th>Make / Model</th><th></th></tr>` +
+    rules.map(([p, r]) => `<tr><td>${esc(p)}</td><td>${esc(r.scenario)}</td><td>${esc(r.vehicleType ?? 'sedan')}</td><td>${esc(r.make || r.model ? [r.make ?? 'generated', r.model].filter(Boolean).join(' ') : 'generated')}</td><td><button class="ghost" onclick="clearRop('${esc(p)}')">clear</button></td></tr>`).join('') : '';
+
+  $('#ropLog').innerHTML = `<tr><th>Time</th><th>Plate</th><th>Answered with</th></tr>` +
+    (s.ropLog.map((r) => `<tr><td>${time(r.at)}</td><td>${esc(r.plate)}</td><td>${esc(r.scenario)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">No lookups yet</td></tr>');
+}
+load(); setInterval(() => load().catch(() => {}), 3000);
+</script>
+</body>
+</html>
