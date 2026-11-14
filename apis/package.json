@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "scripts": {
     "dev": "node server.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "tajdeed": "node tajdeed/mock-server.mjs"
   }
 }
