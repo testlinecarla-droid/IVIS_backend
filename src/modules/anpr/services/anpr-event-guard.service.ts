@@ -71,6 +71,12 @@ export class AnprEventGuardService {
       return { accept: false, reason: 'invalid_plate' };
     }
 
+    // ANPR_DEDUPE_MODE=off disables the one-capture-per-plate-per-day rule so
+    // the same plate can be re-tested repeatedly. Default is "day".
+    if (process.env.ANPR_DEDUPE_MODE?.trim().toLowerCase() === 'off') {
+      return { accept: true };
+    }
+
     const existing = await this.findExistingPlateOnDay(plate, captureTime);
     if (existing) {
       return {

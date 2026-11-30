@@ -7,9 +7,12 @@ import {
   Query,
   Req,
   Res,
+  UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 
+import { Public } from '../../common/decorators/public.decorator';
+import { AnprWebhookKeyGuard } from './guards/anpr-webhook-key.guard';
 import { AnprService } from './anpr.service';
 import { FtpDirectoryScannerService } from './services/ftp-service/ftp-directory-scanner.service';
 
@@ -20,6 +23,8 @@ export class AnprController {
     private readonly ftpDirectoryScanner: FtpDirectoryScannerService,
   ) {}
 
+  @Public()
+  @UseGuards(AnprWebhookKeyGuard)
   @Post('push/webhook')
   @HttpCode(200)
   receiveAnprEvent(
