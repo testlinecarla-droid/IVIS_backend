@@ -8,7 +8,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * real schema change just means the next boot re-applies it anyway (every
  * statement here is idempotent), so it fails safe, not silently stale.
  */
-export const ALTER_SCHEMA_VERSION = 24;
+export const ALTER_SCHEMA_VERSION = 25;
 
 /**
  * Standalone ALTER migration — apply all structural changes to an existing database.
@@ -831,6 +831,11 @@ export class AlterSchema1782010000000 implements MigrationInterface {
     await queryRunner.query(
       `ALTER TABLE "master"."cameras" ADD COLUMN IF NOT EXISTS "is_online" boolean NOT NULL DEFAULT false`,
     );
+    // ROP on/off per camera: vehicles captured by a camera with ROP off skip
+    // the ROP lookup (status 'Skipped').
+    await queryRunner.query(
+      `ALTER TABLE "master"."cameras" ADD COLUMN IF NOT EXISTS "rop_enabled" boolean NOT NULL DEFAULT true`,
+    );
     await queryRunner.query(
       `ALTER TABLE "master"."cameras" ADD COLUMN IF NOT EXISTS "last_event_at" TIMESTAMP`,
     );
@@ -1303,6 +1308,10 @@ export class AlterSchema1782010000000 implements MigrationInterface {
     `);
     await queryRunner.query(
       `ALTER TABLE "transaction"."jobs" ADD COLUMN IF NOT EXISTS "appointment_id" bigint`,
+    );
+    // ROP on/off per job: false skips the ROP gate and result submission.
+    await queryRunner.query(
+      `ALTER TABLE "transaction"."jobs" ADD COLUMN IF NOT EXISTS "rop_required" boolean NOT NULL DEFAULT true`,
     );
     await queryRunner.query(
       `CREATE INDEX IF NOT EXISTS "IDX_JOB_APPOINTMENT_ID" ON "transaction"."jobs" ("appointment_id")`,
@@ -2086,6 +2095,9 @@ export class AlterSchema1782010000000 implements MigrationInterface {
       `ALTER TABLE "transaction"."jobs" DROP COLUMN IF EXISTS "appointment_id"`,
     );
     await queryRunner.query(
+      `ALTER TABLE "transaction"."jobs" DROP COLUMN IF EXISTS "rop_required"`,
+    );
+    await queryRunner.query(
       `ALTER TABLE "transaction"."jobs" DROP COLUMN IF EXISTS "driver_name"`,
     );
     await queryRunner.query(
@@ -2362,6 +2374,9 @@ export class AlterSchema1782010000000 implements MigrationInterface {
     );
     await queryRunner.query(
       `ALTER TABLE "master"."cameras" DROP COLUMN IF EXISTS "is_online"`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "master"."cameras" DROP COLUMN IF EXISTS "rop_enabled"`,
     );
     await queryRunner.query(
       `ALTER TABLE "master"."cameras" DROP COLUMN IF EXISTS "ftp_directory"`,

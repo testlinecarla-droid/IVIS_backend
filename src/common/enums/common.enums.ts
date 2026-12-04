@@ -66,6 +66,19 @@ export enum RopVerificationStatus {
   PENDING = 'Pending',
   VALIDATED = 'Fetched',
   FAILED = 'Failed',
+  /** ROP turned off for the capturing camera — no lookup was made. */
+  SKIPPED = 'Skipped',
+}
+
+/**
+ * True when ROP no longer blocks the vehicle: verified, or deliberately
+ * skipped because ROP is turned off for the camera/job.
+ */
+export function isRopCleared(status: string | null | undefined): boolean {
+  return (
+    status === (RopVerificationStatus.VALIDATED as string) ||
+    status === (RopVerificationStatus.SKIPPED as string)
+  );
 }
 
 /** The two event types the provider's POST /events accepts. */

@@ -117,7 +117,11 @@ export class JobController {
     const data = await this.jobService.createFromAppointment(
       appointmentId,
       actor,
-      { line_id: body.line_id, assigned_user_id: body.assigned_user_id },
+      {
+        line_id: body.line_id,
+        assigned_user_id: body.assigned_user_id,
+        rop_required: body.rop_required,
+      },
     );
     const pricing = await this.jobService.resolvePricingForJob(data);
     return { message: 'Job created successfully', data: { ...data, pricing } };

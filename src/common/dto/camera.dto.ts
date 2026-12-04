@@ -1,5 +1,6 @@
 import {
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -127,6 +128,15 @@ export class CreateCameraDto {
   })
   @IsOptional()
   status?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'ROP verification for vehicles captured by this camera. When false, the ROP lookup is skipped.',
+    default: true,
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'rop_enabled must be a boolean' })
+  rop_enabled?: boolean;
 }
 
 export class UpdateCameraDto extends PartialType(

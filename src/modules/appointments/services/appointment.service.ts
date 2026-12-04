@@ -2,7 +2,10 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 
 import type { UserContext } from '../../../common/dto/auth.dto';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
-import { RopVerificationStatus } from '../../../common/enums/common.enums';
+import {
+  isRopCleared,
+  RopVerificationStatus,
+} from '../../../common/enums/common.enums';
 import { PaymentStatusEnum } from '../../../common/enums/payment.enums';
 import {
   AppointmentAuditDetails,
@@ -151,6 +154,8 @@ export class AppointmentService {
     // rest reads as the enum it actually holds.
     const ropStatus = rop.fetch_status as RopVerificationStatus | undefined;
     const verified = ropStatus === RopVerificationStatus.VALIDATED;
+    // ROP turned off for the capturing camera: not verified, but not a blocker.
+    const cleared = isRopCleared(ropStatus);
 
     // Anything an operator already saved wins over ROP: a customer standing at
     // the counter can correct a record ROP has not caught up with.
@@ -164,7 +169,7 @@ export class AppointmentService {
       rop_found: true,
       rop_status: rop.fetch_status ?? null,
       rop_verified: verified,
-      eligible: verified,
+      eligible: cleared,
       rop_verification_id: rop.id,
       known: {
         owner_name: customer?.owner_name ?? rop.owner_name ?? null,
@@ -192,7 +197,7 @@ export class AppointmentService {
         scene_image_url: capture.scene_image_url ?? null,
         line_id: capture.line_id ?? null,
       },
-      reason: verified
+      reason: cleared
         ? null
         : ropStatus === RopVerificationStatus.FAILED
           ? `ROP verification failed for ${p}. It is retried automatically — resolve it before converting.`
@@ -206,7 +211,15 @@ export class AppointmentService {
 
     let rop = await this.ropVerificationDao.findLatestByRegNo(p);
 
-    if (!rop) {
+    // No ROP call when the camera that last read this plate has ROP off.
+    const lastCapture = await this.anprCaptureDao.findOne({
+      where: { plate_number: p, is_deleted: false },
+      order: { capture_time: 'DESC' },
+      relations: { camera: true },
+    });
+    const ropDisabled = lastCapture?.camera?.rop_enabled === false;
+
+    if (!rop && !ropDisabled) {
       const ropResult = await this.ropApiClient.fetchByPlate(p);
       if (ropResult) {
         rop = await this.ropVerificationDao.save(
