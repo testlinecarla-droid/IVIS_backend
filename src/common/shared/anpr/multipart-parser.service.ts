@@ -32,7 +32,10 @@ export class MultipartParserService {
         return;
       }
 
-      const busboy = Busboy({ headers });
+      const busboy = Busboy({
+        headers,
+        limits: { fileSize: 10 * 1024 * 1024, files: 10, parts: 20 },
+      });
       const files: Record<string, Buffer> = {};
       const chunkMap: Record<string, Buffer[]> = {};
       let xmlBuffer: Buffer | undefined;

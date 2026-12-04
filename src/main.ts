@@ -130,6 +130,7 @@ async function bootstrap() {
             },
             'jwt',
           )
+          .addSecurityRequirements('jwt')
           .addApiKey(
             {
               type: 'apiKey',

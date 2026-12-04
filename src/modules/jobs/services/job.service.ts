@@ -16,6 +16,7 @@ import { generateSnowflakeId } from '../../../common/shared/snowflakeIdGeneratio
 import { patchAuditContext } from '../../../common/audit/audit-context';
 import {
   AppointmentStatus,
+  isRopCleared,
   RopVerificationStatus,
   TajdeedEventType,
 } from '../../../common/enums/common.enums';
@@ -113,15 +114,24 @@ export class JobService {
   /** Submit & Print — submit the result to ROP (same-day only) and complete. */
   async submitJob(id: string): Promise<Job> {
     const job = await this.findOne(id);
-    if (!this.isSameOmanDay(new Date(job.created_at), new Date())) {
-      throw new BadRequestException(
-        'ROP submission must be on the same day the job was created',
+    // ROP off for this job: nothing is filed with ROP, so the same-day
+    // submission rule does not apply either.
+    if (job.rop_required !== false) {
+      if (!this.isSameOmanDay(new Date(job.created_at), new Date())) {
+        throw new BadRequestException(
+          'ROP submission must be on the same day the job was created',
+        );
+      }
+      await this.ropApi.submitInspection(
+        job.vehicleRecord?.plate_number ?? '',
+        job.overall_result ?? 'Passed',
+      );
+    } else {
+      this.logger.log(
+        `ROP disabled for job ${job.job_id} — result not submitted to ROP`,
+        JobService.context,
       );
     }
-    await this.ropApi.submitInspection(
-      job.vehicleRecord?.plate_number ?? '',
-      job.overall_result ?? 'Passed',
-    );
     const submitted = await this.update(id, {
       status: 'Completed',
       completed_at: new Date().toISOString(),
@@ -255,6 +265,24 @@ export class JobService {
    */
   async startJob(id: string): Promise<Job> {
     const job = await this.findOne(id);
+
+    // Jobs converted from an appointment carry a line but no Admin PC. The
+    // IN/OUT folders are configured on the Admin PC serving that line, so
+    // resolve and persist it before the IN file is written.
+    if (!job.admin_pc_id && job.line_id) {
+      const adminPc = await this.adminPcDao.findActiveByLineId(job.line_id);
+      if (adminPc) {
+        await this.jobDao.update(job.id, { admin_pc_id: adminPc.id });
+        job.admin_pc_id = adminPc.id;
+        job.adminPc = adminPc;
+      } else {
+        this.logger.warn(
+          `No Admin PC is mapped to line ${job.line_id} for job ${job.job_id}`,
+          JobService.context,
+        );
+      }
+    }
+
     const { name, path } = await this.infileGenerator.generateForJob(job);
     const started = await this.update(id, {
       status: 'In Progress',
@@ -302,6 +330,7 @@ export class JobService {
         line_id: createDto.line_id,
         admin_pc_id: createDto.admin_pc_id,
         camera_id: createDto.camera_id,
+        rop_required: createDto.rop_required ?? true,
         created_by: getCreatedById(actor),
       });
 
@@ -348,7 +377,11 @@ export class JobService {
   async createFromAppointment(
     appointmentId: string,
     actor: UserContext,
-    assignment?: { line_id: string; assigned_user_id: string },
+    assignment?: {
+      line_id: string;
+      assigned_user_id: string;
+      rop_required?: boolean;
+    },
   ): Promise<Job> {
     this.logger.log(
       `Converting appointment ${appointmentId} to a job`,
@@ -385,8 +418,13 @@ export class JobService {
     // ROP is the government record for the vehicle and its owner. Converting
     // before it is Fetched would start an inspection on unverified details,
     // and the result is submitted back to ROP under them.
+    //
+    // ROP can be turned off per job (operator toggle) or per camera (the
+    // verification is then recorded as Skipped) — either clears this gate.
     const ropStatus = appt.ropVerification?.fetch_status;
-    if (ropStatus !== RopVerificationStatus.VALIDATED) {
+    const ropSkipped = ropStatus === RopVerificationStatus.SKIPPED;
+    const ropRequired = assignment?.rop_required !== false && !ropSkipped;
+    if (ropRequired && !isRopCleared(ropStatus)) {
       throw new BadRequestException(
         ropStatus === RopVerificationStatus.FAILED
           ? 'ROP verification failed for this vehicle. Resolve it before converting to a job.'
@@ -509,6 +547,7 @@ export class JobService {
         line_id: lineId,
         assigned_user_id: assignment.assigned_user_id,
         anpr_capture_id: appt.anpr_capture_id ?? undefined,
+        rop_required: ropRequired,
       },
       actor,
     );

@@ -235,6 +235,13 @@ export class Job implements IJobFields {
   @Column({ type: 'timestamp', nullable: true })
   started_at?: Date;
 
+  /**
+   * False when ROP is turned off for this job (operator toggle, or the
+   * capturing camera has ROP off): no ROP gate, no ROP result submission.
+   */
+  @Column({ type: 'boolean', default: true })
+  rop_required!: boolean;
+
   @Column({ type: 'timestamp', nullable: true })
   completed_at?: Date;
 
