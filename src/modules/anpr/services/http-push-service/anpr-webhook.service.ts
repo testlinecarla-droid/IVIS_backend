@@ -556,6 +556,18 @@ export class AnprWebhookService {
       eventDto.plateImagePath = imageResult.plateImagePath ?? null;
       eventDto.sceneImagePath = imageResult.sceneImagePath ?? null;
 
+      // A capture without pictures is otherwise silent. Name what the camera
+      // actually sent, so a missing picture can be traced to the camera's
+      // upload settings (nothing sent) or to an unexpected part name.
+      if (!eventDto.plateImagePath || !eventDto.sceneImagePath) {
+        const parts = Object.entries(imageMetadata)
+          .map(([name, size]) => `${name} (${size} bytes)`)
+          .join(', ');
+        this.logger.warn(
+          `[HTTP Push] ${eventDto.plateNumber} from ${cameraCode}: plate image ${eventDto.plateImagePath ? 'saved' : 'MISSING'}, full vehicle image ${eventDto.sceneImagePath ? 'saved' : 'MISSING'}. Parts received: ${parts || 'none besides anpr.xml'}`,
+        );
+      }
+
       this.logger.debug(
         `[HTTP Push] Images compressed and saved: plate=${imageResult.plateImagePath}, scene=${imageResult.sceneImagePath}`,
       );
