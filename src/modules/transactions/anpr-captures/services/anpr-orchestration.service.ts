@@ -8,6 +8,7 @@ import { VehicleDao } from '../../../database/dao/vehicle.dao';
 import { VehicleRecordDao } from '../../../database/dao/vehicle-record.dao';
 import { RopVerificationDao } from '../../../database/dao/rop-verification.dao';
 import { AnprCaptureDao } from '../../../database/dao/anpr-capture.dao';
+import { CameraDao } from '../../../database/dao/camera.dao';
 import { RopApiClientService } from '../../../../common/integrations/rop/rop-api-client.service';
 
 import { AnprCapture } from '../../../database/entity/anpr-capture.entity';
@@ -36,6 +37,7 @@ export class AnprOrchestrationService {
     private readonly anprCaptureDao: AnprCaptureDao,
     private readonly ropApiClient: RopApiClientService,
     private readonly captureValidation: CaptureValidationService,
+    private readonly cameraDao: CameraDao,
   ) {}
 
   runPostCapture(anprCapture: AnprCapture): void {
@@ -109,6 +111,15 @@ export class AnprOrchestrationService {
         `[Orchestration] VehicleRecord upsert failed for ${plate}: ${(err as Error).message}`,
         AnprOrchestrationService.context,
       );
+    }
+
+    // ─── Step 3a: ROP turned off for the capturing camera ────────────────
+    // No ROP lookup. A 'Skipped' verification is recorded so the ROP screens
+    // show why there is no data, and the capture continues down the same
+    // path a verified one takes (validated, appointment queued).
+    if (await this.isRopDisabledForCamera(anprCapture.camera_id)) {
+      await this.recordRopSkipped(anprCapture);
+      return;
     }
 
     // ─── Step 3: ROP API fetch + save rop_verification ───────────────────
@@ -288,5 +299,64 @@ export class AnprOrchestrationService {
       `[Orchestration] Post-capture pipeline complete for plate: ${plate} (awaiting validation)`,
       AnprOrchestrationService.context,
     );
+  }
+
+  private async isRopDisabledForCamera(
+    cameraId: string | null | undefined,
+  ): Promise<boolean> {
+    if (!cameraId) return false;
+    try {
+      const camera = await this.cameraDao.findOne({
+        where: { id: cameraId },
+        select: { id: true, rop_enabled: true },
+      });
+      return camera?.rop_enabled === false;
+    } catch (err) {
+      this.logger.warn(
+        `[Orchestration] Could not read ROP setting for camera ${cameraId}: ${(err as Error).message}`,
+        AnprOrchestrationService.context,
+      );
+      return false;
+    }
+  }
+
+  private async recordRopSkipped(anprCapture: AnprCapture): Promise<void> {
+    const plate = anprCapture.plate_number;
+    try {
+      const skipped = this.ropVerificationDao.create({
+        id: generateSnowflakeId(),
+        rop_verification_id:
+          await this.ropVerificationDao.getNextRopVerificationId(),
+        anpr_capture_id: anprCapture.id,
+        reg_no: plate,
+        fetch_status: RopVerificationStatus.SKIPPED,
+        created_by: SYSTEM_ACTOR,
+      });
+      applyRopVerificationAuditContext(
+        skipped.id,
+        EMPTY_ROP_VERIFICATION_AUDIT,
+        snapshotRopVerification(skipped, plate),
+      );
+      let saved;
+      try {
+        saved = await this.ropVerificationDao.save(skipped);
+      } finally {
+        clearRopVerificationAuditContext();
+      }
+      await this.captureValidation.applyRopFetched(
+        anprCapture,
+        saved,
+        SYSTEM_ACTOR,
+      );
+      this.logger.log(
+        `[Orchestration] ROP disabled for camera ${anprCapture.camera_id} — verification skipped for ${plate}`,
+        AnprOrchestrationService.context,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `[Orchestration] Failed to record skipped ROP for ${plate}: ${(err as Error).message}`,
+        AnprOrchestrationService.context,
+      );
+    }
   }
 }

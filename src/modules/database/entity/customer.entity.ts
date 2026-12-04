@@ -1,4 +1,6 @@
 import {
+  BeforeInsert,
+  BeforeUpdate,
   Column,
   CreateDateColumn,
   Entity,
@@ -42,6 +44,21 @@ export class Customer implements ICustomerFields {
 
   @Column({ type: 'varchar', length: 32, nullable: true })
   driver_phone_number?: string;
+
+  /**
+   * The driver defaults to the vehicle owner: an empty driver name or phone is
+   * filled from the owner's registered name and phone on every save.
+   */
+  @BeforeInsert()
+  @BeforeUpdate()
+  defaultDriverToOwner(): void {
+    if (!this.driver_name?.trim() && this.owner_name?.trim()) {
+      this.driver_name = this.owner_name;
+    }
+    if (!this.driver_phone_number?.trim() && this.owner_phone_number?.trim()) {
+      this.driver_phone_number = this.owner_phone_number;
+    }
+  }
 
   @Column({ type: 'varchar', length: 32, nullable: true })
   plate_number?: string;

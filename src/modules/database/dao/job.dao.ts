@@ -16,7 +16,9 @@ export class JobDao extends Repository<Job> implements IJobDao {
     appointment: true,
     customer: { vehicleRecord: true },
     vehicleRecord: { vehicleMaster: true },
-    anprCapture: { currentRopVerification: true },
+    // The capture's camera tells the job screen whether a missing ANPR image
+    // is the camera's doing (offline / sent nothing) or ours.
+    anprCapture: { currentRopVerification: true, camera: true },
     centre: true,
     line: true,
     adminPc: true,
@@ -35,10 +37,18 @@ export class JobDao extends Repository<Job> implements IJobDao {
   }
 
   async findActiveById(id: string): Promise<Job | null> {
-    return this.findOne({
+    const job = await this.findOne({
       where: { id, is_deleted: false },
       relations: JobDao.detailRelations,
     });
+    // Camera credentials are never needed on the job screen.
+    for (const camera of [job?.camera, job?.anprCapture?.camera]) {
+      if (camera) {
+        delete camera.username;
+        delete camera.password;
+      }
+    }
+    return job;
   }
 
   /**

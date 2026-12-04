@@ -11,8 +11,16 @@ import {
   normalizePlateForFileName,
   parseOutFileName,
 } from '../../../common/shared/files/inspection-file-name.util';
+import { AdminPcLineMappingDao } from '../../database/dao/admin-pc-line-mapping.dao';
 import { AdminPcDao } from '../../database/dao/admin-pc.dao';
 import { JobDao } from '../../database/dao/job.dao';
+import { LineDao } from '../../database/dao/line.dao';
+
+/**
+ * Allowance for clock drift between this server and the Admin PC share when
+ * comparing an OUT file's mtime with the job's start time.
+ */
+const STALE_RESULT_GRACE_MS = 2 * 60 * 1000;
 
 /**
  * Watches each Admin PC's OUT folder (configured in Configuration → Admin PC
@@ -28,6 +36,8 @@ export class OutfileWatcherService {
 
   constructor(
     private readonly adminPcDao: AdminPcDao,
+    private readonly mappingDao: AdminPcLineMappingDao,
+    private readonly lineDao: LineDao,
     private readonly jobDao: JobDao,
     private readonly logger: AppLogger,
   ) {}
@@ -36,12 +46,8 @@ export class OutfileWatcherService {
   async tick(): Promise<void> {
     if (process.env.OUT_FILE_WATCH_DISABLED === 'true') return;
     try {
-      const adminPcs = await this.adminPcDao.find({
-        where: { is_deleted: false },
-      });
-      for (const pc of adminPcs) {
-        const dir = pc.out_file_path?.trim();
-        if (dir) await this.scanFolder(dir);
+      for (const dir of await this.collectOutDirs()) {
+        await this.scanFolder(dir);
       }
     } catch (err) {
       this.logger.warn(
@@ -49,6 +55,29 @@ export class OutfileWatcherService {
         OutfileWatcherService.context,
       );
     }
+  }
+
+  /**
+   * Every configured OUT folder: Admin PC folders, per-line folders on the
+   * Admin PC ↔ Line mapping, and Line folders. De-duplicated case-insensitively
+   * (Windows/UNC paths).
+   */
+  private async collectOutDirs(): Promise<string[]> {
+    const [pcs, mappings, lines] = await Promise.all([
+      this.adminPcDao.find({ where: { is_deleted: false } }),
+      this.mappingDao.find({ where: { is_deleted: false } }),
+      this.lineDao.find({ where: { is_deleted: false } }),
+    ]);
+    const seen = new Map<string, string>();
+    for (const raw of [
+      ...pcs.map((p) => p.out_file_path),
+      ...mappings.map((m) => m.out_file_path),
+      ...lines.map((l) => l.out_file_path),
+    ]) {
+      const dir = raw?.trim();
+      if (dir && !seen.has(dir.toLowerCase())) seen.set(dir.toLowerCase(), dir);
+    }
+    return [...seen.values()];
   }
 
   private async scanFolder(dir: string): Promise<void> {
@@ -61,11 +90,15 @@ export class OutfileWatcherService {
 
     for (const file of files) {
       if (!/\.(res\.txt|txt|res)$/i.test(file)) continue;
-      const key = `${dir}:${file}`;
-      if (this.processed.has(key)) continue;
-
       const fullPath = path.join(dir, file);
       try {
+        // Files are named by plate only, so the lane rewrites the same name for
+        // every inspection of a vehicle. Keying on mtime lets a rewritten file
+        // be picked up again.
+        const stat = await fs.stat(fullPath);
+        const key = `${dir}:${file}:${stat.mtimeMs}`;
+        if (this.processed.has(key)) continue;
+
         const content = await fs.readFile(fullPath, 'utf8');
         const parsed = parseIni(content);
         const plate = parsed['GenCarInfo']?.['LicenceNo']?.trim();
@@ -74,7 +107,7 @@ export class OutfileWatcherService {
           continue;
         }
 
-        // <PLATE>-outfile-<YYYYMMDD>.res.txt is the agreed convention, and the
+        // <PLATE>.res is the agreed convention, and the
         // name is checked against the file's own LicenceNo when it follows it.
         // A mismatch means the file was renamed or copied over another and its
         // result would be attributed to the wrong vehicle, so it is refused.
@@ -95,7 +128,7 @@ export class OutfileWatcherService {
           }
         } else {
           this.logger.log(
-            `OUT file ${file} does not follow <PLATE>-outfile-<YYYYMMDD>.res.txt — processed on its LicenceNo (${plate})`,
+            `OUT file ${file} does not follow <PLATE>.res — processed on its LicenceNo (${plate})`,
             OutfileWatcherService.context,
           );
         }
@@ -105,7 +138,12 @@ export class OutfileWatcherService {
           .leftJoinAndSelect('job.vehicleRecord', 'vr')
           .where('job.is_deleted = false')
           .andWhere('job.status = :status', { status: 'In Progress' })
-          .andWhere('vr.plate_number = :plate', { plate })
+          // Compare plates ignoring spaces/dashes/case, so "12345 BC" in our
+          // records matches "12345BC" written back by the lane.
+          .andWhere(
+            "UPPER(REGEXP_REPLACE(vr.plate_number, '[^A-Za-z0-9]', '', 'g')) = :plate",
+            { plate: normalizePlateForFileName(plate) },
+          )
           .orderBy('job.created_at', 'DESC')
           .getMany();
 
@@ -126,6 +164,17 @@ export class OutfileWatcherService {
         }
 
         const job = candidates[0];
+
+        // A file older than the job's start is the previous inspection's result
+        // for this plate (same file name), not this one's — wait for the lane
+        // to write the new result.
+        if (
+          job.started_at &&
+          stat.mtimeMs <
+            new Date(job.started_at).getTime() - STALE_RESULT_GRACE_MS
+        ) {
+          continue;
+        }
 
         job.test_results = parsed;
         job.outfile_name = file;

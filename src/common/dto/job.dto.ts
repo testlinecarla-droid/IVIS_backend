@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsDateString,
   IsIn,
   IsInt,
@@ -344,6 +345,14 @@ export class CreateJobDto {
   @IsString({ message: 'assigned_user_id must be a string' })
   assigned_user_id?: string;
 
+  @ApiPropertyOptional({
+    description: 'ROP verification for this job (default true).',
+    default: true,
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'rop_required must be a boolean' })
+  rop_required?: boolean;
+
   @ApiPropertyOptional({ description: 'Admin PC snowflake ID' })
   @IsOptional()
   @IsString()
@@ -431,6 +440,15 @@ export class ConvertAppointmentDto {
   @IsString({ message: 'assigned_user_id must be a string' })
   @IsNotEmpty({ message: 'Select the user responsible for this job.' })
   assigned_user_id!: string;
+
+  @ApiPropertyOptional({
+    description:
+      'ROP verification for this job. When false the ROP gate and the ROP result submission are skipped. Defaults to true.',
+    default: true,
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'rop_required must be a boolean' })
+  rop_required?: boolean;
 }
 
 /**

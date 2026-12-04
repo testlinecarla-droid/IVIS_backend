@@ -95,6 +95,10 @@ export class Camera implements ICameraMasterFields {
   @Column({ type: 'boolean', default: false })
   is_online!: boolean;
 
+  /** When false, vehicles captured by this camera skip the ROP lookup. */
+  @Column({ type: 'boolean', default: true })
+  rop_enabled!: boolean;
+
   @Column({ type: 'timestamp', nullable: true })
   last_event_at?: Date;
 
