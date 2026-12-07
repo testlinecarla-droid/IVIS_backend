@@ -112,16 +112,24 @@ export class PaymentsDao extends Repository<Payments> implements IPaymentsDao {
 
     const options = buildTypeOrmPaginationOptions<Payments, Payments>(query, {
       searchFields: ['status', 'paymentType.name', 'customer.owner_name'],
+      // Every sortable column of the Payments table, joined ones included.
       allowedSortFields: [
         'payment_id',
         'status',
         'pay_date',
         'grand_total',
         'created_at',
+        'customer.owner_name',
+        'vehicleRecord.plate_number',
+        'job.job_id',
+        'paymentType.name',
       ],
       defaultSort: { created_at: 'DESC' },
       baseWhere: { is_deleted: false },
     });
+    // Tie-break on the primary key: offset paging over a non-unique sort key
+    // otherwise repeats or skips rows between pages.
+    options.sort = { ...options.sort, id: 'DESC' };
 
     const response = await this.paginationService.paginateQueryBuilder(
       qb,

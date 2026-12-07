@@ -151,10 +151,19 @@ export class AuditLogDao extends Repository<AuditLog> {
           'audit_log.entity_id',
           'audit_log.action',
         ],
-        allowedSortFields: ['created_at', 'action', 'entity_type', 'user_name'],
+        allowedSortFields: [
+          'created_at',
+          'action',
+          'entity_type',
+          'user_name',
+          'description',
+        ],
         defaultSort: { created_at: 'DESC' },
       },
     );
+    // Tie-break on the primary key: offset paging over a non-unique sort key
+    // otherwise repeats or skips rows between pages.
+    options.sort = { ...options.sort, id: 'DESC' };
 
     const response = await this.paginationService.paginateQueryBuilder(
       qb,
