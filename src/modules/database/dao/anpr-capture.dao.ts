@@ -80,17 +80,27 @@ export class AnprCaptureDao
           'line_id',
           'direction',
         ],
+        // Every sortable column of the Vehicle Records ANPR table.
         allowedSortFields: [
           'anpr_capture_id',
           'plate_number',
           'capture_time',
           'created_at',
           'updated_at',
+          'vehicle_type',
+          'vehicle_color',
+          'plate_color',
+          'plate_confidence',
+          'status',
+          'camera.integration_method',
         ],
         defaultSort: { capture_time: 'DESC' },
         baseWhere: { is_deleted: false },
       },
     );
+    // Tie-break on the primary key: offset paging over a non-unique sort key
+    // (e.g. status) otherwise repeats or skips rows between pages.
+    options.sort = { ...options.sort, id: 'DESC' };
 
     const response = await this.paginationService.paginateQueryBuilder(
       qb,

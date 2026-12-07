@@ -67,12 +67,17 @@ export class AppointmentBookingDao
       plate_number: 'booking.plate_number',
       plate_type: 'booking.plate_type',
       provider_status: 'booking.provider_status',
+      // Lives in the jsonb payload, like the search above.
+      customer_name: "booking.payload->'customer'->>'name'",
     };
     const sortBy = sortable[query.sortBy ?? ''] ?? 'booking.booking_date';
     const sortOrder = query.sortOrder === 'ASC' ? 'ASC' : 'DESC';
 
     qb.orderBy(sortBy, sortOrder)
       .addOrderBy('booking.booking_time', sortOrder)
+      // booking_id is unique: without a unique last key, offset paging over a
+      // non-unique sort (status, plate) can repeat or skip rows between pages.
+      .addOrderBy('booking.booking_id', sortOrder)
       .skip((page - 1) * limit)
       .take(limit);
 

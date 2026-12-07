@@ -116,10 +116,15 @@ export class RopVerificationDao
         'fetch_status',
         'created_at',
         'updated_at',
+        'vehicle_make',
+        'fetched_at',
       ],
       defaultSort: { created_at: 'DESC' },
       baseWhere: { is_deleted: false },
     });
+    // Tie-break on the primary key: offset paging over a non-unique sort key
+    // (e.g. fetch_status) otherwise repeats or skips rows between pages.
+    options.sort = { ...options.sort, id: 'DESC' };
 
     const response = await this.paginationService.paginate(
       this,
